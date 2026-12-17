@@ -1,8 +1,10 @@
 local api = vim.api
 local ns = api.nvim_create_namespace("todo")
+local conceal_ns = api.nvim_create_namespace("todo.conceal")
 local group = api.nvim_create_augroup("todo", { clear = true })
 
 local marks = { todo = " ", started = "/", done = "x" }
+local headers = { started = "Started", todo = "Todo", done = "Done" }
 
 local schema = "CREATE TABLE IF NOT EXISTS tasks"
   .. " (id INTEGER PRIMARY KEY AUTOINCREMENT,"
@@ -38,16 +40,37 @@ end
 
 local function render(tasks)
   local lines = {}
-  for i, t in ipairs(tasks) do
-    lines[i] = ("- [%s] %s"):format(marks[t.status], (t.description:gsub("\n", " ")))
+  local rows = {}
+  local status
+  for _, t in ipairs(tasks) do
+    if t.status ~= status then
+      if #lines > 0 then
+        table.insert(lines, "")
+      end
+      table.insert(lines, "## " .. headers[t.status])
+      status = t.status
+    end
+    table.insert(lines, ("- [%s] %s"):format(marks[t.status], (t.description:gsub("\n", " "))))
+    rows[#lines - 1] = t.id
   end
   if #lines == 0 then
     lines[1] = ""
   end
-  return lines
+  return lines, rows
 end
 
-local function parse(line)
+local function header(line)
+  local name = line:match("^#+%s+(%a+)%s*$")
+  if not name then
+    return nil
+  end
+  name = name:lower()
+  if headers[name] then
+    return name
+  end
+end
+
+local function parse(line, default)
   local rest = line:match("^%s*[-*] (.*)$")
   if not rest then
     return nil
@@ -66,20 +89,23 @@ local function parse(line)
   if mark == "x" or mark == "X" then
     return "done", text
   end
-  return "todo", text
+  if mark == " " then
+    return "todo", text
+  end
+  return default or "todo", text
 end
 
-local function replace(buf, lines)
-  local undolevels = vim.bo[buf].undolevels
-  vim.bo[buf].modifiable = true
-  vim.bo[buf].undolevels = -1
-  api.nvim_buf_set_lines(buf, 0, -1, false, lines)
-  vim.bo[buf].undolevels = undolevels
-  vim.bo[buf].modified = false
+local function conceal(buf)
+  api.nvim_buf_clear_namespace(buf, conceal_ns, 0, -1)
+  for i, line in ipairs(api.nvim_buf_get_lines(buf, 0, -1, false)) do
+    local box, after = line:match("^%s*[-*] ()%[[ xX/]%] ()")
+    if box then
+      api.nvim_buf_set_extmark(buf, conceal_ns, i - 1, box - 1, { end_col = after - 1, conceal = "" })
+    end
+  end
 end
 
 local function set_editing(buf, on)
-  vim.b[buf].todo_editing = on
   local file = dir(buf) .. "/editing"
   if on then
     local f = io.open(file, "w")
@@ -88,6 +114,33 @@ local function set_editing(buf, on)
     end
   else
     os.remove(file)
+  end
+end
+
+local function show(buf, tasks)
+  local lines, rows = render(tasks)
+  local undolevels = vim.bo[buf].undolevels
+  vim.bo[buf].undolevels = -1
+  api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  vim.bo[buf].undolevels = undolevels
+  vim.bo[buf].modified = false
+  api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+  local ids = {}
+  for row, id in pairs(rows) do
+    api.nvim_buf_set_extmark(buf, ns, row, 0, { id = id, invalidate = true })
+    table.insert(ids, id)
+  end
+  loaded[buf] = ids
+  conceal(buf)
+end
+
+local function refresh(buf)
+  if vim.bo[buf].modified or vim.b[buf].todo_insert then
+    return
+  end
+  local tasks = sql(dir(buf), select)
+  if not vim.deep_equal(render(tasks), api.nvim_buf_get_lines(buf, 0, -1, false)) then
+    show(buf, tasks)
   end
 end
 
@@ -100,32 +153,14 @@ local function stop(buf)
   end
 end
 
-local function refresh(buf)
-  local lines = render(sql(dir(buf), select))
-  if not vim.deep_equal(lines, api.nvim_buf_get_lines(buf, 0, -1, false)) then
-    replace(buf, lines)
-    vim.bo[buf].modifiable = false
-  end
-end
-
-local edit
-
-local function view(buf)
+local function start(buf)
   stop(buf)
-  loaded[buf] = nil
-  api.nvim_buf_clear_namespace(buf, ns, 0, -1)
-  set_editing(buf, false)
-  replace(buf, render(sql(dir(buf), select)))
-  vim.bo[buf].modifiable = false
-  vim.keymap.set("n", "i", function()
-    edit(buf)
-  end, { buffer = buf, desc = "Edit tasks" })
   local timer = assert(vim.uv.new_timer())
   timer:start(
     1000,
     1000,
     vim.schedule_wrap(function()
-      if api.nvim_buf_is_valid(buf) and not vim.b[buf].todo_editing then
+      if api.nvim_buf_is_valid(buf) then
         pcall(refresh, buf)
       end
     end)
@@ -133,27 +168,7 @@ local function view(buf)
   timers[buf] = timer
 end
 
-edit = function(buf)
-  stop(buf)
-  local tasks = sql(dir(buf), select)
-  replace(buf, render(tasks))
-  api.nvim_buf_clear_namespace(buf, ns, 0, -1)
-  local ids = {}
-  for i, t in ipairs(tasks) do
-    api.nvim_buf_set_extmark(buf, ns, i - 1, 0, { id = t.id, invalidate = true })
-    ids[i] = t.id
-  end
-  loaded[buf] = ids
-  pcall(vim.keymap.del, "n", "i", { buffer = buf })
-  set_editing(buf, true)
-  vim.bo[buf].modifiable = true
-end
-
 local function write(buf)
-  if not vim.b[buf].todo_editing then
-    vim.bo[buf].modified = false
-    return
-  end
   local owner = {}
   for _, m in ipairs(api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
     local id, row, details = m[1], m[2], m[4]
@@ -163,8 +178,10 @@ local function write(buf)
   end
   local kept = {}
   local changes = {}
+  local current
   for i, line in ipairs(api.nvim_buf_get_lines(buf, 0, -1, false)) do
-    local status, text = parse(line)
+    current = header(line) or current
+    local status, text = parse(line, current)
     if status then
       local id = owner[i - 1]
       if id then
@@ -193,8 +210,18 @@ local function write(buf)
   end
   vim.list_extend(script, changes)
   table.insert(script, "COMMIT;")
-  sql(dir(buf), table.concat(script, "\n"))
-  view(buf)
+  local d = dir(buf)
+  sql(d, table.concat(script, "\n"))
+  show(buf, sql(d, select))
+end
+
+local function window(buf)
+  for _, win in ipairs(api.nvim_list_wins()) do
+    if api.nvim_win_get_buf(win) == buf then
+      vim.wo[win][0].conceallevel = 2
+      vim.wo[win][0].concealcursor = "nc"
+    end
+  end
 end
 
 api.nvim_create_autocmd("BufReadCmd", {
@@ -204,8 +231,18 @@ api.nvim_create_autocmd("BufReadCmd", {
     vim.bo[ev.buf].buftype = "acwrite"
     vim.bo[ev.buf].swapfile = false
     vim.bo[ev.buf].undofile = false
-    view(ev.buf)
+    show(ev.buf, sql(dir(ev.buf), select))
     vim.bo[ev.buf].filetype = "markdown"
+    window(ev.buf)
+    start(ev.buf)
+  end,
+})
+
+api.nvim_create_autocmd("BufWinEnter", {
+  group = group,
+  pattern = "todo://*",
+  callback = function(ev)
+    window(ev.buf)
   end,
 })
 
@@ -217,13 +254,39 @@ api.nvim_create_autocmd("BufWriteCmd", {
   end,
 })
 
+api.nvim_create_autocmd({ "TextChanged", "TextChangedI" }, {
+  group = group,
+  pattern = "todo://*",
+  callback = function(ev)
+    conceal(ev.buf)
+  end,
+})
+
+api.nvim_create_autocmd("InsertEnter", {
+  group = group,
+  pattern = "todo://*",
+  callback = function(ev)
+    vim.b[ev.buf].todo_insert = true
+    set_editing(ev.buf, true)
+  end,
+})
+
+api.nvim_create_autocmd("InsertLeave", {
+  group = group,
+  pattern = "todo://*",
+  callback = function(ev)
+    vim.b[ev.buf].todo_insert = false
+    set_editing(ev.buf, false)
+  end,
+})
+
 api.nvim_create_autocmd("BufWipeout", {
   group = group,
   pattern = "todo://*",
   callback = function(ev)
     stop(ev.buf)
     loaded[ev.buf] = nil
-    if vim.b[ev.buf].todo_editing then
+    if vim.b[ev.buf].todo_insert then
       set_editing(ev.buf, false)
     end
   end,
@@ -233,7 +296,7 @@ api.nvim_create_autocmd("VimLeavePre", {
   group = group,
   callback = function()
     for _, buf in ipairs(api.nvim_list_bufs()) do
-      if vim.b[buf].todo_editing then
+      if vim.b[buf].todo_insert then
         set_editing(buf, false)
       end
     end
@@ -241,9 +304,8 @@ api.nvim_create_autocmd("VimLeavePre", {
 })
 
 api.nvim_create_user_command("TodoEdit", function()
-  local buf = api.nvim_get_current_buf()
-  if not api.nvim_buf_get_name(buf):match("^todo://") then
+  if not api.nvim_buf_get_name(0):match("^todo://") then
     error("todo: not a todo:// buffer", 0)
   end
-  edit(buf)
-end, { desc = "Edit the tasks of the todo:// buffer" })
+  vim.cmd.startinsert()
+end, { desc = "Start Insert mode in the todo:// buffer" })
