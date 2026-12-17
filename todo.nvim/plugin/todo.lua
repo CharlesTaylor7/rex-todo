@@ -1,6 +1,5 @@
 local api = vim.api
 local ns = api.nvim_create_namespace("todo")
-local conceal_ns = api.nvim_create_namespace("todo.conceal")
 local group = api.nvim_create_augroup("todo", { clear = true })
 
 local marks = { todo = " ", started = "/", done = "x" }
@@ -19,7 +18,16 @@ local timers = {}
 local loaded = {}
 
 local function dir(buf)
-  return vim.fs.normalize((api.nvim_buf_get_name(buf):gsub("^todo://", "")))
+  local name = api.nvim_buf_get_name(buf):gsub("^todo%-edit://", ""):gsub("^todo://", "")
+  return vim.fs.normalize(name)
+end
+
+local function find(name)
+  for _, buf in ipairs(api.nvim_list_bufs()) do
+    if api.nvim_buf_get_name(buf) == name then
+      return buf
+    end
+  end
 end
 
 local function quote(text)
@@ -38,7 +46,7 @@ local function sql(d, script)
   return vim.json.decode(r.stdout)
 end
 
-local function render(tasks)
+local function render(tasks, box)
   local lines = {}
   local rows = {}
   local status
@@ -50,7 +58,12 @@ local function render(tasks)
       table.insert(lines, "## " .. headers[t.status])
       status = t.status
     end
-    table.insert(lines, ("- [%s] %s"):format(marks[t.status], (t.description:gsub("\n", " "))))
+    local text = t.description:gsub("\n", " ")
+    if box then
+      table.insert(lines, ("- [%s] %s"):format(marks[t.status], text))
+    else
+      table.insert(lines, "- " .. text)
+    end
     rows[#lines - 1] = t.id
   end
   if #lines == 0 then
@@ -95,18 +108,8 @@ local function parse(line, default)
   return default or "todo", text
 end
 
-local function conceal(buf)
-  api.nvim_buf_clear_namespace(buf, conceal_ns, 0, -1)
-  for i, line in ipairs(api.nvim_buf_get_lines(buf, 0, -1, false)) do
-    local box, after = line:match("^%s*[-*] ()%[[ xX/]%] ()")
-    if box then
-      api.nvim_buf_set_extmark(buf, conceal_ns, i - 1, box - 1, { end_col = after - 1, conceal = "" })
-    end
-  end
-end
-
-local function set_editing(buf, on)
-  local file = dir(buf) .. "/editing"
+local function set_editing(d, on)
+  local file = d .. "/editing"
   if on then
     local f = io.open(file, "w")
     if f then
@@ -117,13 +120,26 @@ local function set_editing(buf, on)
   end
 end
 
-local function show(buf, tasks)
-  local lines, rows = render(tasks)
+local function replace(buf, lines)
   local undolevels = vim.bo[buf].undolevels
+  vim.bo[buf].modifiable = true
   vim.bo[buf].undolevels = -1
   api.nvim_buf_set_lines(buf, 0, -1, false, lines)
   vim.bo[buf].undolevels = undolevels
   vim.bo[buf].modified = false
+end
+
+local function fill_view(buf)
+  local lines = render(sql(dir(buf), select), false)
+  if not vim.deep_equal(lines, api.nvim_buf_get_lines(buf, 0, -1, false)) then
+    replace(buf, lines)
+  end
+  vim.bo[buf].modifiable = false
+end
+
+local function fill_edit(buf)
+  local lines, rows = render(sql(dir(buf), select), true)
+  replace(buf, lines)
   api.nvim_buf_clear_namespace(buf, ns, 0, -1)
   local ids = {}
   for row, id in pairs(rows) do
@@ -131,17 +147,6 @@ local function show(buf, tasks)
     table.insert(ids, id)
   end
   loaded[buf] = ids
-  conceal(buf)
-end
-
-local function refresh(buf)
-  if vim.bo[buf].modified or vim.b[buf].todo_insert then
-    return
-  end
-  local tasks = sql(dir(buf), select)
-  if not vim.deep_equal(render(tasks), api.nvim_buf_get_lines(buf, 0, -1, false)) then
-    show(buf, tasks)
-  end
 end
 
 local function stop(buf)
@@ -160,12 +165,33 @@ local function start(buf)
     1000,
     1000,
     vim.schedule_wrap(function()
-      if api.nvim_buf_is_valid(buf) then
-        pcall(refresh, buf)
+      if api.nvim_buf_is_valid(buf) and api.nvim_buf_is_loaded(buf) then
+        pcall(fill_view, buf)
       end
     end)
   )
   timers[buf] = timer
+end
+
+local function setup_edit(buf)
+  vim.bo[buf].buftype = "acwrite"
+  vim.bo[buf].bufhidden = "wipe"
+  vim.bo[buf].swapfile = false
+  vim.bo[buf].undofile = false
+  fill_edit(buf)
+  vim.bo[buf].filetype = "markdown"
+  set_editing(dir(buf), true)
+end
+
+local function edit(view)
+  local name = "todo-edit://" .. dir(view)
+  local buf = find(name)
+  if not buf then
+    buf = api.nvim_create_buf(true, false)
+    api.nvim_buf_set_name(buf, name)
+    setup_edit(buf)
+  end
+  api.nvim_win_set_buf(0, buf)
 end
 
 local function write(buf)
@@ -212,15 +238,15 @@ local function write(buf)
   table.insert(script, "COMMIT;")
   local d = dir(buf)
   sql(d, table.concat(script, "\n"))
-  show(buf, sql(d, select))
-end
-
-local function window(buf)
-  for _, win in ipairs(api.nvim_list_wins()) do
-    if api.nvim_win_get_buf(win) == buf then
-      vim.wo[win][0].conceallevel = 2
-      vim.wo[win][0].concealcursor = "nc"
+  vim.bo[buf].modified = false
+  local view = find("todo://" .. d)
+  if view and api.nvim_buf_is_loaded(view) then
+    fill_view(view)
+    if api.nvim_win_get_buf(0) == buf then
+      api.nvim_win_set_buf(0, view)
     end
+  else
+    fill_edit(buf)
   end
 end
 
@@ -228,55 +254,41 @@ api.nvim_create_autocmd("BufReadCmd", {
   group = group,
   pattern = "todo://*",
   callback = function(ev)
-    vim.bo[ev.buf].buftype = "acwrite"
+    vim.bo[ev.buf].buftype = "nofile"
+    vim.bo[ev.buf].bufhidden = "hide"
     vim.bo[ev.buf].swapfile = false
     vim.bo[ev.buf].undofile = false
-    show(ev.buf, sql(dir(ev.buf), select))
+    fill_view(ev.buf)
     vim.bo[ev.buf].filetype = "markdown"
-    window(ev.buf)
+    vim.keymap.set("n", "e", function()
+      edit(ev.buf)
+    end, { buffer = ev.buf, desc = "Edit tasks" })
     start(ev.buf)
   end,
 })
 
-api.nvim_create_autocmd("BufWinEnter", {
+api.nvim_create_autocmd("BufReadCmd", {
   group = group,
-  pattern = "todo://*",
+  pattern = "todo-edit://*",
   callback = function(ev)
-    window(ev.buf)
+    setup_edit(ev.buf)
   end,
 })
 
 api.nvim_create_autocmd("BufWriteCmd", {
   group = group,
-  pattern = "todo://*",
+  pattern = "todo-edit://*",
   callback = function(ev)
     write(ev.buf)
   end,
 })
 
-api.nvim_create_autocmd({ "TextChanged", "TextChangedI" }, {
+api.nvim_create_autocmd("BufWipeout", {
   group = group,
-  pattern = "todo://*",
+  pattern = "todo-edit://*",
   callback = function(ev)
-    conceal(ev.buf)
-  end,
-})
-
-api.nvim_create_autocmd("InsertEnter", {
-  group = group,
-  pattern = "todo://*",
-  callback = function(ev)
-    vim.b[ev.buf].todo_insert = true
-    set_editing(ev.buf, true)
-  end,
-})
-
-api.nvim_create_autocmd("InsertLeave", {
-  group = group,
-  pattern = "todo://*",
-  callback = function(ev)
-    vim.b[ev.buf].todo_insert = false
-    set_editing(ev.buf, false)
+    loaded[ev.buf] = nil
+    set_editing(dir(ev.buf), false)
   end,
 })
 
@@ -285,10 +297,6 @@ api.nvim_create_autocmd("BufWipeout", {
   pattern = "todo://*",
   callback = function(ev)
     stop(ev.buf)
-    loaded[ev.buf] = nil
-    if vim.b[ev.buf].todo_insert then
-      set_editing(ev.buf, false)
-    end
   end,
 })
 
@@ -296,8 +304,8 @@ api.nvim_create_autocmd("VimLeavePre", {
   group = group,
   callback = function()
     for _, buf in ipairs(api.nvim_list_bufs()) do
-      if vim.b[buf].todo_insert then
-        set_editing(buf, false)
+      if api.nvim_buf_get_name(buf):match("^todo%-edit://") then
+        set_editing(dir(buf), false)
       end
     end
   end,
@@ -307,5 +315,5 @@ api.nvim_create_user_command("TodoEdit", function()
   if not api.nvim_buf_get_name(0):match("^todo://") then
     error("todo: not a todo:// buffer", 0)
   end
-  vim.cmd.startinsert()
-end, { desc = "Start Insert mode in the todo:// buffer" })
+  edit(api.nvim_get_current_buf())
+end, { desc = "Edit the tasks of the todo:// buffer" })

@@ -11,12 +11,11 @@ coming out of my cage
 
 `todo.nvim` is a Neovim plugin for `todo://<session folder>` buffers. Neovim must load it for the todo pane to work.
 
-- Tasks are listed under a `## Started`, `## Todo` or `## Done` header.
-- In Normal mode the `[ ]` boxes are concealed. In Insert mode the box on the cursor line shows, so you can change the status.
-- A list item with no box gets the status of the header above it.
-- When the buffer has no changes, it shows the tasks again each second.
-- `:w`: saves the changes. Edits keep the id and created time of each task.
-- `:TodoEdit`: starts Insert mode.
+- `todo://<session folder>` is a read-only view. Tasks are listed under a `## Started`, `## Todo` or `## Done` header. The view shows the tasks again each second.
+- `e` in the view, or `:TodoEdit`, swaps the window to a `todo-edit://<session folder>` buffer that you can edit. Each task has a `[ ]`, `[/]` or `[x]` box for its status.
+- In the edit buffer, a list item with no box gets the status of the header above it.
+- `:w` in the edit buffer saves the changes and swaps back to the view. Edits keep the id and created time of each task.
+- `:bd!` in the edit buffer discards the changes.
 
 ### Install
 

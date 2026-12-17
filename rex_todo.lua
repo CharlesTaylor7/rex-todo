@@ -302,7 +302,7 @@ rex.action({
       session_id = ctx.session_id,
       block_id = pane.block_id,
       method = "write",
-      args = { data = "i" },
+      args = { data = "e" },
     })
     if werr then
       error(werr, 0)
