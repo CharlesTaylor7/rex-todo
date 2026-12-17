@@ -20,19 +20,15 @@ def main [dir: path, --edit] {
     } catch { "" }
     if $out != $last {
       print -n "\e[H\e[2J"
-      print $"(ansi attr_bold)Todo(ansi reset)  (ansi attr_dimmed)i edit · q quit(ansi reset)\n"
+      print $"(ansi attr_bold)Todo(ansi reset)  (ansi attr_dimmed)i edit(ansi reset)\n"
       print (if ($out | is-empty) { "No tasks" } else { $out })
       $last = $out
     }
     let ev = try { input listen --types [key] --timeout 1sec } catch { null }
-    match $ev.code? {
-      "q" => { return }
-      "i" => {
-        ^$edit_script $dir
-        print -n "\e[?25l"
-        $last = null
-      }
-      _ => {}
+    if $ev.code? == "i" {
+      ^$edit_script $dir
+      print -n "\e[?25l"
+      $last = null
     }
   }
 }
