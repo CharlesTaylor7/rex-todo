@@ -113,6 +113,27 @@ rex.action({
   end,
 })
 
+rex.action({
+  name = "todo_edit",
+  title = "Todo: Edit Tasks",
+  category = "Todo",
+  run = function(ctx)
+    sql(ensure(ctx.session_id))
+    local w, err = rex.session.new_window({
+      layout = rex.layout.block({
+        flavor = "com.superlogical.terminal.shell",
+        options = {
+          command = { plugin_dir .. "/todo-edit", db_path, raw_table_name(ctx.session_id) },
+        },
+      }),
+    })
+    if not w then
+      error(err, 0)
+    end
+    rex.session.focus_block({ block_id = w.block_ids[1] })
+  end,
+})
+
 local function current_window(ctx, view)
   local window_id = view.active_window_id
   if ctx.block_id then

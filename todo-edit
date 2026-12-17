@@ -1,0 +1,67 @@
+#!/bin/sh
+db=$1
+table=$2
+
+dir=$(mktemp -d "${TMPDIR:-/tmp}/rex-todo.XXXXXX") || exit 1
+file=$dir/todo.md
+trap 'rm -rf "$dir"' EXIT
+
+{
+  printf '# Todo\n\n'
+  sqlite3 -readonly -separator '	' "$db" "SELECT id, status, description FROM \"$table\" ORDER BY id;" |
+    awk -F '\t' '{
+      mark = " "
+      if ($2 == "started") mark = "/"
+      if ($2 == "done") mark = "x"
+      desc = $0
+      sub(/^[^\t]*\t[^\t]*\t/, "", desc)
+      printf "- [%s] %s ^%s\n", mark, desc, $1
+    }'
+} > "$file" || exit 1
+
+while :; do
+  ${EDITOR:-vi} "$file"
+  sql=$(awk -v table="$table" '
+    function q(s) { gsub(/\047/, "\047\047", s); return "\047" s "\047" }
+    BEGIN {
+      t = "\"" table "\""
+      print "BEGIN;"
+      print "CREATE TEMP TABLE keep (id INTEGER);"
+    }
+    /^[ \t]*[-*] \[.\] / {
+      line = $0
+      sub(/^[ \t]*[-*] \[/, "", line)
+      mark = substr(line, 1, 1)
+      desc = substr(line, 4)
+      if (mark == " ") status = "todo"
+      else if (mark == "/") status = "started"
+      else if (mark == "x" || mark == "X") status = "done"
+      else { print "line " NR ": unknown mark [" mark "]" > "/dev/stderr"; bad = 1; next }
+      id = ""
+      if (match(desc, / \^[0-9]+[ \t]*$/)) {
+        id = substr(desc, RSTART + 2)
+        sub(/[ \t]+$/, "", id)
+        desc = substr(desc, 1, RSTART - 1)
+      }
+      sub(/[ \t]+$/, "", desc)
+      if (desc == "") { print "line " NR ": empty description" > "/dev/stderr"; bad = 1; next }
+      if (id == "") {
+        print "INSERT INTO " t " (status, description) VALUES (" q(status) ", " q(desc) ");"
+        print "INSERT INTO keep VALUES (last_insert_rowid());"
+      } else {
+        print "UPDATE " t " SET status = " q(status) ", description = " q(desc) " WHERE id = " id ";"
+        print "INSERT INTO keep VALUES (" id ");"
+      }
+    }
+    END {
+      if (bad) exit 1
+      print "DELETE FROM " t " WHERE id NOT IN (SELECT id FROM keep);"
+      print "COMMIT;"
+    }
+  ' "$file")
+  if [ $? -eq 0 ] && printf '%s\n' "$sql" | sqlite3 -bail "$db"; then
+    exit 0
+  fi
+  printf 'Press Enter to edit again, or Ctrl-C to discard the changes. '
+  read -r _ || exit 1
+done
