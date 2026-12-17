@@ -360,14 +360,18 @@ end, { desc = "Edit the tasks of the todo:// buffer" })
 
 api.nvim_create_user_command("TodoView", function(opts)
   local buf = api.nvim_get_current_buf()
-  local view = api.nvim_buf_get_name(buf):match("^todo%-edit://") and find("todo://" .. dir(buf))
-  if not view or not api.nvim_buf_is_loaded(view) then
-    vim.cmd.quit({ bang = opts.bang })
-    return
+  if not api.nvim_buf_get_name(buf):match("^todo%-edit://") then
+    error("todo: not a todo-edit:// buffer", 0)
   end
   if vim.bo[buf].modified and not opts.bang then
     error("E37: No write since last change (add ! to override)", 0)
   end
-  fill_view(view)
-  api.nvim_win_set_buf(0, view)
+  local name = "todo://" .. dir(buf)
+  local view = find(name)
+  if view and api.nvim_buf_is_loaded(view) then
+    fill_view(view)
+    api.nvim_win_set_buf(0, view)
+  else
+    vim.cmd.edit(name)
+  end
 end, { bang = true, desc = "Go back from the todo-edit:// buffer to the todo:// view" })
