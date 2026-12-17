@@ -62,7 +62,7 @@ function M.add(session_id, description)
 end
 
 function M.list(session_id)
-  return sql(session_id, ensure .. "SELECT id, created_at, status, description FROM tasks ORDER BY id;")
+  return sql(session_id, ensure .. "SELECT id, created_at, status, description FROM tasks ORDER BY CASE status WHEN 'started' THEN 0 WHEN 'todo' THEN 1 ELSE 2 END, id;")
 end
 
 function M.set_status(session_id, id, status)

@@ -6,7 +6,7 @@ def main [dir: path] {
   let db = $dir | path join todo.db
   let md = $dir | path join todo.md
 
-  let tasks = open $db | query db "SELECT status, description FROM tasks ORDER BY id"
+  let tasks = open $db | query db "SELECT status, description FROM tasks ORDER BY CASE status WHEN 'started' THEN 0 WHEN 'todo' THEN 1 ELSE 2 END, id"
   let lines = $tasks | each {|t| $"- [($marks | get $t.status)] ($t.description)" }
   $lines | str join "\n" | $in + "\n" | save -f $md
 
