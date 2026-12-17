@@ -15,7 +15,7 @@ coming out of my cage
 - `e` in the view, or `:TodoEdit`, swaps the window to a `todo-edit://<session folder>` buffer that you can edit. Each task has a `[ ]`, `[/]` or `[x]` box for its status.
 - In the edit buffer, a list item with no box gets the status of the header above it.
 - `:w` in the edit buffer saves the changes and swaps back to the view. Edits keep the id and created time of each task.
-- `:bd!` in the edit buffer discards the changes.
+- The edit buffer stays hidden after a save, with its text and extmarks. The next `e` writes the current tasks over it.
 
 ### Install
 

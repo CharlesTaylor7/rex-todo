@@ -175,18 +175,23 @@ end
 
 local function setup_edit(buf)
   vim.bo[buf].buftype = "acwrite"
-  vim.bo[buf].bufhidden = "wipe"
+  vim.bo[buf].bufhidden = "hide"
   vim.bo[buf].swapfile = false
   vim.bo[buf].undofile = false
   fill_edit(buf)
   vim.bo[buf].filetype = "markdown"
-  set_editing(dir(buf), true)
 end
 
 local function edit(view)
   local name = "todo-edit://" .. dir(view)
   local buf = find(name)
-  if not buf then
+  if buf and not api.nvim_buf_is_loaded(buf) then
+    api.nvim_buf_delete(buf, { force = true })
+    buf = nil
+  end
+  if buf then
+    fill_edit(buf)
+  else
     buf = api.nvim_create_buf(true, false)
     api.nvim_buf_set_name(buf, name)
     setup_edit(buf)
@@ -283,7 +288,23 @@ api.nvim_create_autocmd("BufWriteCmd", {
   end,
 })
 
-api.nvim_create_autocmd("BufWipeout", {
+api.nvim_create_autocmd("BufWinEnter", {
+  group = group,
+  pattern = "todo-edit://*",
+  callback = function(ev)
+    set_editing(dir(ev.buf), true)
+  end,
+})
+
+api.nvim_create_autocmd("BufWinLeave", {
+  group = group,
+  pattern = "todo-edit://*",
+  callback = function(ev)
+    set_editing(dir(ev.buf), false)
+  end,
+})
+
+api.nvim_create_autocmd("BufUnload", {
   group = group,
   pattern = "todo-edit://*",
   callback = function(ev)
