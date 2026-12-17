@@ -126,7 +126,14 @@ rex.action({
     end
     rex.session.focus_block({ block_id = w.block_ids[1] })
     if ctx.client_id then
-      rex.client.queue("session.select", { session_id = ctx.session_id, window_id = w.window_id })
+      rex.exec({ "sleep", "0.3" })
+      local _, perr = rex.client.perform({
+        action = "session.select",
+        args = { session_id = ctx.session_id, window_id = w.window_id },
+      })
+      if perr then
+        error(perr, 0)
+      end
     end
   end,
 })
