@@ -246,15 +246,18 @@ local function write(buf)
   local d = dir(buf)
   sql(d, table.concat(script, "\n"))
   vim.bo[buf].modified = false
-  local view = find("todo://" .. d)
-  if view and api.nvim_buf_is_loaded(view) then
-    fill_view(view)
-    if api.nvim_win_get_buf(0) == buf then
-      api.nvim_win_set_buf(0, view)
+  local win = api.nvim_get_current_win()
+  vim.schedule(function()
+    local view = find("todo://" .. d)
+    if view and api.nvim_buf_is_loaded(view) then
+      fill_view(view)
+      if api.nvim_win_is_valid(win) and api.nvim_win_get_buf(win) == buf then
+        api.nvim_win_set_buf(win, view)
+      end
+    elseif api.nvim_buf_is_valid(buf) then
+      fill_edit(buf)
     end
-  else
-    fill_edit(buf)
-  end
+  end)
 end
 
 api.nvim_create_autocmd("BufReadCmd", {
