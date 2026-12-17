@@ -16,6 +16,17 @@ coming out of my cage
 - `:w`: saves the changes and goes back to view mode. Edits keep the id and created time of each task.
 - `:TodoEdit`: starts edit mode.
 
+### Install
+
+Link the plugin folder into a start package. Neovim loads every `pack/*/start/*` folder in `'packpath'` at startup.
+
+```sh
+mkdir -p ~/.config/nvim/pack/local/start
+ln -s ~/tools/rex-todo/todo.nvim ~/.config/nvim/pack/local/start/todo.nvim
+```
+
+Do not install it with `vim.pack`. `vim.pack` uses `git clone`, and `todo.nvim` is not the root of a repository.
+
 ## Statuses
 
 - `todo` `[ ]`: not started. New tasks start here.
