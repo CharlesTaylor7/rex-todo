@@ -15,7 +15,8 @@ def main [dir: path] {
 
   let parsed = open --raw $md
     | lines
-    | parse --regex '^\s*[-*] \[(?<mark>[ xX/])\] (?<description>.*)$'
+    | parse --regex '^\s*[-*] (?:\[(?<mark>[ xX/])\] )?(?<description>.*)$'
+    | where {|r| $r.description | str trim | is-not-empty }
     | each {|r|
         let status = match $r.mark {
           "/" => "started"
