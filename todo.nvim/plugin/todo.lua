@@ -46,9 +46,8 @@ local function sql(d, script)
   return vim.json.decode(r.stdout)
 end
 
-local function render(tasks, box)
+local function render_view(tasks)
   local lines = {}
-  local rows = {}
   local status
   for _, t in ipairs(tasks) do
     if t.status ~= status then
@@ -58,13 +57,20 @@ local function render(tasks, box)
       table.insert(lines, "## " .. headers[t.status])
       status = t.status
     end
-    local text = t.description:gsub("\n", " ")
-    if box then
-      table.insert(lines, ("- [%s] %s"):format(marks[t.status], text))
-    else
-      table.insert(lines, "- " .. text)
-    end
-    rows[#lines - 1] = t.id
+    table.insert(lines, "- " .. t.description:gsub("\n", " "))
+  end
+  if #lines == 0 then
+    lines[1] = ""
+  end
+  return lines
+end
+
+local function render_edit(tasks)
+  local lines = {}
+  local rows = {}
+  for i, t in ipairs(tasks) do
+    lines[i] = ("- [%s] %s"):format(marks[t.status], (t.description:gsub("\n", " ")))
+    rows[i - 1] = t.id
   end
   if #lines == 0 then
     lines[1] = ""
@@ -72,18 +78,7 @@ local function render(tasks, box)
   return lines, rows
 end
 
-local function header(line)
-  local name = line:match("^#+%s+(%a+)%s*$")
-  if not name then
-    return nil
-  end
-  name = name:lower()
-  if headers[name] then
-    return name
-  end
-end
-
-local function parse(line, default)
+local function parse(line)
   local rest = line:match("^%s*[-*] (.*)$")
   if not rest then
     return nil
@@ -102,10 +97,7 @@ local function parse(line, default)
   if mark == "x" or mark == "X" then
     return "done", text
   end
-  if mark == " " then
-    return "todo", text
-  end
-  return default or "todo", text
+  return "todo", text
 end
 
 local function set_editing(d, on)
@@ -130,7 +122,7 @@ local function replace(buf, lines)
 end
 
 local function fill_view(buf)
-  local lines = render(sql(dir(buf), select), false)
+  local lines = render_view(sql(dir(buf), select))
   if not vim.deep_equal(lines, api.nvim_buf_get_lines(buf, 0, -1, false)) then
     replace(buf, lines)
   end
@@ -138,7 +130,7 @@ local function fill_view(buf)
 end
 
 local function fill_edit(buf)
-  local lines, rows = render(sql(dir(buf), select), true)
+  local lines, rows = render_edit(sql(dir(buf), select))
   replace(buf, lines)
   api.nvim_buf_clear_namespace(buf, ns, 0, -1)
   local ids = {}
@@ -221,10 +213,8 @@ local function write(buf)
   end
   local kept = {}
   local changes = {}
-  local current
   for i, line in ipairs(api.nvim_buf_get_lines(buf, 0, -1, false)) do
-    current = header(line) or current
-    local status, text = parse(line, current)
+    local status, text = parse(line)
     if status then
       local id = owner[i - 1]
       if id then
