@@ -10,8 +10,24 @@ local function quote(text)
   return "'" .. tostring(text):gsub("'", "''") .. "'"
 end
 
+local plugin_dir
+for template in package.path:gmatch("[^;]+") do
+  local path = template:gsub("%?", "rex_todo")
+  local f = io.open(path, "r")
+  if f then
+    f:close()
+    plugin_dir = path:match("^(.*)/[^/]*$")
+    break
+  end
+end
+local pane_label = "todo"
+
+local function raw_table_name(session_id)
+  return "session_" .. session_id:gsub("[^%w]", "_")
+end
+
 local function table_name(session_id)
-  return '"session_' .. session_id:gsub("[^%w]", "_") .. '"'
+  return '"' .. raw_table_name(session_id) .. '"'
 end
 
 local function sql(script)
@@ -94,6 +110,111 @@ rex.action({
       return
     end
     M.set_status(ctx.session_id, picked, status)
+  end,
+})
+
+local function current_window(ctx, view)
+  local window_id = view.active_window_id
+  if ctx.block_id then
+    local b = rex.session.describe_block({ block_id = ctx.block_id })
+    if b and b.block and b.block.window_id then
+      window_id = b.block.window_id
+    end
+  end
+  for _, w in ipairs(view.windows or {}) do
+    if w.window_id == window_id then
+      return w
+    end
+  end
+end
+
+local function find_pane(window)
+  for _, layer in ipairs(window.layers or {}) do
+    for _, b in ipairs(layer.blocks or {}) do
+      if b.label == pane_label then
+        return b.block_id
+      end
+    end
+  end
+end
+
+local function rightmost_block(node)
+  if node.block_id then
+    return node.block_id
+  end
+  if node.split.direction == "horizontal" then
+    return rightmost_block(node.split.after)
+  end
+  return rightmost_block(node.split.before)
+end
+
+local function tiled_layout(window)
+  for _, layer in ipairs(window.layers or {}) do
+    if layer.kind == "tiled" and layer.layout then
+      return layer.layout
+    end
+  end
+end
+
+local function tiled_root(window)
+  for _, layer in ipairs(window.layers or {}) do
+    if layer.kind == "tiled" and layer.layout then
+      if layer.layout.split then
+        return layer.layout.split.split_id
+      end
+      return layer.layout.block_id
+    end
+  end
+end
+
+rex.action({
+  name = "todo_pane_toggle",
+  title = "Todo: Toggle Pane",
+  category = "Todo",
+  run = function(ctx)
+    local view, err = rex.session.view({})
+    if not view then
+      error(err, 0)
+    end
+    local window = current_window(ctx, view)
+    if not window then
+      error("rex-todo: no window", 0)
+    end
+    local existing = find_pane(window)
+    if existing then
+      local _, cerr = rex.call("block.close", { session_id = ctx.session_id, block_id = existing })
+      if cerr then
+        error(cerr, 0)
+      end
+      return
+    end
+    local neighbor = rightmost_block(tiled_layout(window))
+    local created, serr = rex.session.new_split({
+      anchor_id = tiled_root(window),
+      direction = "horizontal",
+      side = "after",
+      ratio = 0.75,
+      focus = false,
+      layout = {
+        block = {
+          flavor = "com.superlogical.terminal.shell",
+          label = pane_label,
+          options = {
+            command = { plugin_dir .. "/todo-pane", db_path, raw_table_name(ctx.session_id) },
+            shell = "none",
+          },
+        },
+      },
+    })
+    if serr then
+      error(serr, 0)
+    end
+    rex.session.resize_pane({
+      before_block_id = neighbor,
+      after_block_id = created.block_ids[1],
+      direction = "horizontal",
+      ratio = 0.75,
+    })
   end,
 })
 
