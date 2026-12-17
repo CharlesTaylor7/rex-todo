@@ -281,7 +281,13 @@ api.nvim_create_autocmd("BufWinEnter", {
   group = group,
   pattern = "todo://*",
   callback = function()
-    vim.wo[0][0].fillchars = "eob: "
+    local wo = vim.wo[0][0]
+    wo.fillchars = "eob: "
+    wo.number = false
+    wo.relativenumber = false
+    wo.signcolumn = "no"
+    wo.foldcolumn = "0"
+    wo.statuscolumn = ""
   end,
 })
 
