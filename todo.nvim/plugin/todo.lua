@@ -353,7 +353,8 @@ api.nvim_create_autocmd("VimLeavePre", {
 
 api.nvim_create_user_command("TodoEdit", function()
   if not api.nvim_buf_get_name(0):match("^todo://") then
-    error("todo: not a todo:// buffer", 0)
+    vim.notify("todo: not a todo:// buffer", vim.log.levels.ERROR)
+    return
   end
   edit(api.nvim_get_current_buf())
 end, { desc = "Edit the tasks of the todo:// buffer" })
@@ -361,10 +362,12 @@ end, { desc = "Edit the tasks of the todo:// buffer" })
 api.nvim_create_user_command("TodoView", function(opts)
   local buf = api.nvim_get_current_buf()
   if not api.nvim_buf_get_name(buf):match("^todo%-edit://") then
-    error("todo: not a todo-edit:// buffer", 0)
+    vim.notify("todo: not a todo-edit:// buffer", vim.log.levels.ERROR)
+    return
   end
   if vim.bo[buf].modified and not opts.bang then
-    error("E37: No write since last change (add ! to override)", 0)
+    vim.notify("E37: No write since last change (add ! to override)", vim.log.levels.ERROR)
+    return
   end
   local name = "todo://" .. dir(buf)
   local view = find(name)
