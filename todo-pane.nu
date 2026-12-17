@@ -2,7 +2,7 @@
 
 def report [token: any, args: list<string>] {
   if $token == null { return }
-  let argv = [($env.FILE_PWD | path join todo-pane)] | append $args
+  let argv = [($env.FILE_PWD | path join todo-pane.nu)] | append $args
   let body = $"pid=($nu.pid):time=(date now | format date '%s'):argv=($argv | each {|a| $a | encode base64 } | str join ',')"
   let mac = $"($body):($token)" | hash sha256
   print -n $"\e]7577;($body):mac=($mac)\e\\"

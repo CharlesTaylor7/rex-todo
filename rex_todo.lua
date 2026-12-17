@@ -22,10 +22,10 @@ end
 local pane_label = "todo"
 
 rex.set("resume.trust.rex_todo", {
-  command = { plugin_dir .. "/todo-pane", rex.match.under(data_dir) },
+  command = { plugin_dir .. "/todo-pane.nu", rex.match.under(data_dir) },
 })
 rex.set("resume.trust.rex_todo_edit", {
-  command = { plugin_dir .. "/todo-pane", rex.match.under(data_dir), "--edit" },
+  command = { plugin_dir .. "/todo-pane.nu", rex.match.under(data_dir), "--edit" },
 })
 
 local function session_dir(session_id)
@@ -214,7 +214,7 @@ end
 
 local function open_pane(ctx, window, edit)
   sql(ctx.session_id, ensure)
-  local command = { plugin_dir .. "/todo-pane", session_dir(ctx.session_id) }
+  local command = { plugin_dir .. "/todo-pane.nu", session_dir(ctx.session_id) }
   if edit then
     table.insert(command, "--edit")
   end
