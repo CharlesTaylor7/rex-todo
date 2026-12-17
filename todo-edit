@@ -8,7 +8,7 @@ def main [dir: path] {
 
   let tasks = open $db | query db "SELECT status, description FROM tasks ORDER BY id"
   let lines = $tasks | each {|t| $"- [($marks | get $t.status)] ($t.description)" }
-  ["# Todo" ""] | append $lines | str join "\n" | $in + "\n" | save -f $md
+  $lines | str join "\n" | $in + "\n" | save -f $md
 
   let editor = $env.EDITOR? | default vi | split row " "
   run-external ...$editor $md
