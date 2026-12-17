@@ -19,7 +19,8 @@ coming out of my cage
 - `e` in the view, or `:TodoEdit`, swaps the window to a `todo-edit://<session folder>` buffer that you can edit. It has no headers. Each task is one `- [ ]`, `- [/]` or `- [x]` line.
 - In the edit buffer, a list item with no box is a `todo` task.
 - `:w`, `:wq` or `:x` in the edit buffer saves the changes and swaps back to the view. Edits keep the id and created time of each task.
-- `:q` or `:TodoView` in the edit buffer swaps back to the view, and opens the view if it is not open. `:q!` discards the changes. In other buffers `:TodoView` gives an error.
+- `:q` or `:TodoView` in the edit buffer swaps back to the view, and opens the view if it is not open. `:q!` discards the changes.
+- In any other buffer, `:TodoView` opens the view of the current Rex session, and `:TodoEdit` opens its edit buffer. Neovim must run in a Rex block (`REX_BLOCK` set).
 - The edit buffer stays hidden after a save, with its text and extmarks. The next `e` writes the current tasks over it.
 
 ### Install

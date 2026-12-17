@@ -351,25 +351,27 @@ api.nvim_create_autocmd("VimLeavePre", {
   end,
 })
 
-api.nvim_create_user_command("TodoEdit", function()
-  if not api.nvim_buf_get_name(0):match("^todo://") then
-    vim.notify("todo: not a todo:// buffer", vim.log.levels.ERROR)
-    return
+local function session_dir()
+  if not os.getenv("REX_BLOCK") then
+    return nil, "todo: not in a Rex session"
   end
-  edit(api.nvim_get_current_buf())
-end, { desc = "Edit the tasks of the todo:// buffer" })
+  local started, proc = pcall(vim.system, { "rex", "whoami", "--json" }, { text = true })
+  if not started then
+    return nil, "todo: cannot run rex"
+  end
+  local r = proc:wait(10000)
+  if r.code ~= 0 then
+    return nil, "todo: " .. vim.trim(r.stderr or "")
+  end
+  local ok, who = pcall(vim.json.decode, r.stdout)
+  if not ok or type(who) ~= "table" or type(who.session_id) ~= "string" then
+    return nil, "todo: rex whoami gave no session"
+  end
+  local data = os.getenv("XDG_DATA_HOME") or (os.getenv("HOME") .. "/.local/share")
+  return data .. "/rex-todo/" .. who.session_id:gsub("[^%w%-]", "_")
+end
 
-api.nvim_create_user_command("TodoView", function(opts)
-  local buf = api.nvim_get_current_buf()
-  if not api.nvim_buf_get_name(buf):match("^todo%-edit://") then
-    vim.notify("todo: not a todo-edit:// buffer", vim.log.levels.ERROR)
-    return
-  end
-  if vim.bo[buf].modified and not opts.bang then
-    vim.notify("E37: No write since last change (add ! to override)", vim.log.levels.ERROR)
-    return
-  end
-  local name = "todo://" .. dir(buf)
+local function open_view(name)
   local view = find(name)
   if view and api.nvim_buf_is_loaded(view) then
     fill_view(view)
@@ -377,4 +379,43 @@ api.nvim_create_user_command("TodoView", function(opts)
   else
     vim.cmd.edit(name)
   end
-end, { bang = true, desc = "Go back from the todo-edit:// buffer to the todo:// view" })
+end
+
+local function open_session_view()
+  local d, err = session_dir()
+  if not d then
+    vim.notify(err, vim.log.levels.ERROR)
+    return false
+  end
+  open_view("todo://" .. d)
+  return true
+end
+
+api.nvim_create_user_command("TodoEdit", function()
+  local name = api.nvim_buf_get_name(0)
+  if name:match("^todo%-edit://") then
+    return
+  end
+  if not name:match("^todo://") and not open_session_view() then
+    return
+  end
+  edit(api.nvim_get_current_buf())
+end, { desc = "Edit the tasks of the todo:// buffer, or of the current Rex session" })
+
+api.nvim_create_user_command("TodoView", function(opts)
+  local buf = api.nvim_get_current_buf()
+  local name = api.nvim_buf_get_name(buf)
+  if name:match("^todo://") then
+    fill_view(buf)
+    return
+  end
+  if not name:match("^todo%-edit://") then
+    open_session_view()
+    return
+  end
+  if vim.bo[buf].modified and not opts.bang then
+    vim.notify("E37: No write since last change (add ! to override)", vim.log.levels.ERROR)
+    return
+  end
+  open_view("todo://" .. dir(buf))
+end, { bang = true, desc = "Show the todo:// view of the edit buffer, or of the current Rex session" })
