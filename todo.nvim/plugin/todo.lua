@@ -79,15 +79,15 @@ local function render_edit(tasks)
 end
 
 local function parse(line)
-  local rest = line:match("^%s*[-*] (.*)$")
+  local rest = line:match("^%s*[-*]%s*(.*)$")
   if not rest then
     return nil
   end
-  local mark, text = rest:match("^%[([ xX/])%] (.*)$")
+  local mark, text = rest:match("^%[%s*([xX/]?)%s*%]%s*(.*)$")
   if not mark then
     text = rest
   end
-  text = text:gsub("%s+$", "")
+  text = vim.trim(text)
   if text == "" then
     return nil
   end
