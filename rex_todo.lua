@@ -121,14 +121,47 @@ local function current_window(ctx, view)
   end
 end
 
-local function find_pane(window)
-  for _, layer in ipairs(window.layers or {}) do
-    for _, b in ipairs(layer.blocks or {}) do
-      if b.label == pane_label then
-        return b.block_id
-      end
+local function pane_file(session_id)
+  return session_dir(session_id) .. "/pane"
+end
+
+local function saved_pane(session_id)
+  local f = io.open(pane_file(session_id), "r")
+  if not f then
+    return nil
+  end
+  local id = f:read("*l")
+  f:close()
+  if not id or id == "" then
+    return nil
+  end
+  local list, err = rex.session.list_blocks({})
+  if not list then
+    error(err, 0)
+  end
+  for _, b in ipairs(list.blocks or {}) do
+    if b.block_id == id then
+      return b
     end
   end
+end
+
+local function save_pane(session_id, block_id)
+  local f, err = io.open(pane_file(session_id), "w")
+  if not f then
+    error("rex-todo: " .. err, 0)
+  end
+  f:write(block_id, "\n")
+  f:close()
+end
+
+local function editing(session_id)
+  local f = io.open(session_dir(session_id) .. "/editing", "r")
+  if f then
+    f:close()
+    return true
+  end
+  return false
 end
 
 local function rightmost_block(node)
@@ -195,6 +228,7 @@ local function open_pane(ctx, window, edit)
   if serr then
     error(serr, 0)
   end
+  save_pane(ctx.session_id, created.block_ids[1])
   rex.session.resize_pane({
     before_block_id = neighbor,
     after_block_id = created.block_ids[1],
@@ -203,21 +237,41 @@ local function open_pane(ctx, window, edit)
   })
 end
 
+local function show_pane(window, pane)
+  if pane.placement == "placed" and pane.window_id == window.window_id then
+    return
+  end
+  local _, err = rex.session.move_block({
+    block_id = pane.block_id,
+    anchor_block_id = rightmost_block(tiled_layout(window)),
+    direction = "horizontal",
+    side = "after",
+    ratio = 0.75,
+  })
+  if err then
+    error(err, 0)
+  end
+end
+
 rex.action({
   name = "todo_pane_toggle",
   title = "Todo: Toggle Pane",
   category = "Todo",
   run = function(ctx)
     local window = context_window(ctx)
-    local existing = find_pane(window)
-    if existing then
-      local _, cerr = rex.call("block.close", { session_id = ctx.session_id, block_id = existing })
-      if cerr then
-        error(cerr, 0)
+    local pane = saved_pane(ctx.session_id)
+    if not pane then
+      open_pane(ctx, window, false)
+      return
+    end
+    if pane.placement == "placed" and pane.window_id == window.window_id then
+      local _, err = rex.session.detach_block({ block_id = pane.block_id })
+      if err then
+        error(err, 0)
       end
       return
     end
-    open_pane(ctx, window, false)
+    show_pane(window, pane)
   end,
 })
 
@@ -227,15 +281,19 @@ rex.action({
   category = "Todo",
   run = function(ctx)
     local window = context_window(ctx)
-    local existing = find_pane(window)
-    if not existing then
+    local pane = saved_pane(ctx.session_id)
+    if not pane then
       open_pane(ctx, window, true)
       return
     end
-    rex.session.focus_block({ block_id = existing })
+    show_pane(window, pane)
+    rex.session.focus_block({ block_id = pane.block_id })
+    if editing(ctx.session_id) then
+      return
+    end
     local _, werr = rex.call("block.method", {
       session_id = ctx.session_id,
-      block_id = existing,
+      block_id = pane.block_id,
       method = "write",
       args = { data = "i" },
     })

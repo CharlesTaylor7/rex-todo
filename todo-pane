@@ -2,12 +2,20 @@
 
 const marks = {todo: " ", started: "/", done: "x"}
 
+def edit [dir: path] {
+  let marker = $dir | path join editing
+  touch $marker
+  try { ^($env.FILE_PWD | path join todo-edit) $dir }
+  rm -f $marker
+  print -n "\e[?25l"
+}
+
 def main [dir: path, --edit] {
   let db = $dir | path join todo.db
-  let edit_script = $env.FILE_PWD | path join todo-edit
   ^stty -echo
+  rm -f ($dir | path join editing)
   if $edit {
-    ^$edit_script $dir
+    edit $dir
   }
   print -n "\e[?25l"
   mut last: any = null
@@ -26,8 +34,7 @@ def main [dir: path, --edit] {
     }
     let ev = try { input listen --types [key] --timeout 1sec } catch { null }
     if $ev.code? == "i" {
-      ^$edit_script $dir
-      print -n "\e[?25l"
+      edit $dir
       $last = null
     }
   }
