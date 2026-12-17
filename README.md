@@ -7,6 +7,10 @@ coming out of my cage
 - Todo: Edit Tasks: opens the session's todo pane in edit mode.
 - Todo: Toggle Pane: opens or closes the session's todo list in a pane on the right of the window. The pane runs `neorex` on a `todo://` buffer.
 
+## Reload
+
+`./reload.nu` reloads the Rex config and closes the todo pane of each session. The next Toggle Pane opens a new pane with the current code.
+
 ## todo.nvim
 
 `todo.nvim` is a Neovim plugin for `todo://<session folder>` buffers. Neovim must load it for the todo pane to work.
