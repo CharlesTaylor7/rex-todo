@@ -35,7 +35,7 @@ def main [dir: path, --edit] {
   loop {
     let out = try {
       open $db
-      | query db "SELECT status, description FROM tasks ORDER BY CASE status WHEN 'started' THEN 0 WHEN 'todo' THEN 1 ELSE 2 END, id"
+      | query db "SELECT status, description FROM tasks ORDER BY CASE status WHEN 'started' THEN 0 WHEN 'todo' THEN 1 ELSE 2 END, created_at, id"
       | each {|t| $"[($marks | get $t.status)] ($t.description)" }
       | str join "\n"
     } catch { "" }

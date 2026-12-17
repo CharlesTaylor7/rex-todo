@@ -6,7 +6,7 @@ def main [dir: path] {
   let db = $dir | path join todo.db
   let md = $dir | path join todo.md
 
-  let tasks = open $db | query db "SELECT status, description FROM tasks ORDER BY CASE status WHEN 'started' THEN 0 WHEN 'todo' THEN 1 ELSE 2 END, id"
+  let tasks = open $db | query db "SELECT status, description FROM tasks ORDER BY CASE status WHEN 'started' THEN 0 WHEN 'todo' THEN 1 ELSE 2 END, created_at, id"
   let lines = $tasks | each {|t| $"- [($marks | get $t.status)] ($t.description)" }
   $lines | str join "\n" | $in + "\n" | save -f $md
 
@@ -26,8 +26,14 @@ def main [dir: path] {
         {status: $status, description: ($r.description | str trim --right)}
       }
 
+  let created = open $db | query db "SELECT description, created_at FROM tasks ORDER BY id"
   open $db | query db "DELETE FROM tasks"
   for t in $parsed {
-    open $db | query db "INSERT INTO tasks (status, description) VALUES (?, ?)" -p [$t.status $t.description]
+    let prev = $created | where {|c| ($c.description | str trim --right) == $t.description } | get created_at.0?
+    if $prev == null {
+      open $db | query db "INSERT INTO tasks (status, description) VALUES (?, ?)" -p [$t.status $t.description]
+    } else {
+      open $db | query db "INSERT INTO tasks (status, description, created_at) VALUES (?, ?, ?)" -p [$t.status $t.description $prev]
+    }
   }
 }
