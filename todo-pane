@@ -2,20 +2,33 @@
 
 const marks = {todo: " ", started: "/", done: "x"}
 
-def edit [dir: path] {
+def report [token: any, args: list<string>] {
+  if $token == null { return }
+  let argv = [($env.FILE_PWD | path join todo-pane)] | append $args
+  let body = $"pid=($nu.pid):time=(date now | format date '%s'):argv=($argv | each {|a| $a | encode base64 } | str join ',')"
+  let mac = $"($body):($token)" | hash sha256
+  print -n $"\e]7577;($body):mac=($mac)\e\\"
+}
+
+def edit [dir: path, token: any] {
   let marker = $dir | path join editing
   touch $marker
+  report $token [$dir "--edit"]
   try { ^($env.FILE_PWD | path join todo-edit) $dir }
   rm -f $marker
+  report $token [$dir]
   print -n "\e[?25l"
 }
 
 def main [dir: path, --edit] {
+  let token = $env.OSC7577_TOKEN?
+  hide-env -i OSC7577_TOKEN
   let db = $dir | path join todo.db
   ^stty -echo
   rm -f ($dir | path join editing)
+  report $token [$dir]
   if $edit {
-    edit $dir
+    edit $dir $token
   }
   print -n "\e[?25l"
   mut last: any = null
@@ -34,7 +47,7 @@ def main [dir: path, --edit] {
     }
     let ev = try { input listen --types [key] --timeout 1sec } catch { null }
     if $ev.code? == "i" {
-      edit $dir
+      edit $dir $token
       $last = null
     }
   }

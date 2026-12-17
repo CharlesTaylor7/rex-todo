@@ -21,6 +21,13 @@ for template in package.path:gmatch("[^;]+") do
 end
 local pane_label = "todo"
 
+rex.set("resume.trust.rex_todo", {
+  command = { plugin_dir .. "/todo-pane", rex.match.under(data_dir) },
+})
+rex.set("resume.trust.rex_todo_edit", {
+  command = { plugin_dir .. "/todo-pane", rex.match.under(data_dir), "--edit" },
+})
+
 local function session_dir(session_id)
   return data_dir .. "/" .. session_id:gsub("[^%w%-]", "_")
 end
