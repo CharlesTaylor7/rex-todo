@@ -10,5 +10,7 @@ def main [] {
     }
     rm -f $pane
   }
-  rm -f ...(glob ($data | path join "*" "editing"))
+  for editing in (glob ($data | path join "*" "editing")) {
+    rm -f $editing
+  }
 }
