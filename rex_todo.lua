@@ -1,8 +1,7 @@
 local M = {}
 
 local data_home = os.getenv("XDG_DATA_HOME") or (os.getenv("HOME") .. "/.local/share")
-local db_dir = data_home .. "/rex-todo"
-local db_path = db_dir .. "/todo.db"
+local data_dir = data_home .. "/rex-todo"
 
 local statuses = { "todo", "started", "done" }
 
@@ -22,20 +21,17 @@ for template in package.path:gmatch("[^;]+") do
 end
 local pane_label = "todo"
 
-local function raw_table_name(session_id)
-  return "session_" .. session_id:gsub("[^%w]", "_")
+local function session_dir(session_id)
+  return data_dir .. "/" .. session_id:gsub("[^%w%-]", "_")
 end
 
-local function table_name(session_id)
-  return '"' .. raw_table_name(session_id) .. '"'
-end
-
-local function sql(script)
-  local mkdir = rex.exec({ "mkdir", "-p", db_dir })
+local function sql(session_id, script)
+  local dir = session_dir(session_id)
+  local mkdir = rex.exec({ "mkdir", "-p", dir })
   if not mkdir or not mkdir.ok then
-    error("rex-todo: cannot create " .. db_dir, 0)
+    error("rex-todo: cannot create " .. dir, 0)
   end
-  local r, err = rex.exec({ "sqlite3", "-json", db_path }, { stdin = script, timeout = 10 })
+  local r, err = rex.exec({ "sqlite3", "-json", dir .. "/todo.db" }, { stdin = script, timeout = 10 })
   if not r then
     error("rex-todo: " .. err, 0)
   end
@@ -48,25 +44,22 @@ local function sql(script)
   return rex.json.decode(r.stdout) or {}
 end
 
-local function ensure(session_id)
-  return "CREATE TABLE IF NOT EXISTS "
-    .. table_name(session_id)
-    .. " (id INTEGER PRIMARY KEY AUTOINCREMENT,"
-    .. " created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),"
-    .. " status TEXT NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'started', 'done')),"
-    .. " description TEXT NOT NULL);\n"
-end
+local ensure = "CREATE TABLE IF NOT EXISTS tasks"
+  .. " (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+  .. " created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),"
+  .. " status TEXT NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'started', 'done')),"
+  .. " description TEXT NOT NULL);\n"
 
 function M.add(session_id, description)
-  sql(ensure(session_id) .. "INSERT INTO " .. table_name(session_id) .. " (description) VALUES (" .. quote(description) .. ");")
+  sql(session_id, ensure .. "INSERT INTO tasks (description) VALUES (" .. quote(description) .. ");")
 end
 
 function M.list(session_id)
-  return sql(ensure(session_id) .. "SELECT id, created_at, status, description FROM " .. table_name(session_id) .. " ORDER BY id;")
+  return sql(session_id, ensure .. "SELECT id, created_at, status, description FROM tasks ORDER BY id;")
 end
 
 function M.set_status(session_id, id, status)
-  sql(ensure(session_id) .. "UPDATE " .. table_name(session_id) .. " SET status = " .. quote(status) .. " WHERE id = " .. tonumber(id) .. ";")
+  sql(session_id, ensure .. "UPDATE tasks SET status = " .. quote(status) .. " WHERE id = " .. tonumber(id) .. ";")
 end
 
 rex.action({
@@ -118,13 +111,13 @@ rex.action({
   title = "Todo: Edit Tasks",
   category = "Todo",
   run = function(ctx)
-    sql(ensure(ctx.session_id))
+    sql(ctx.session_id, ensure)
     local w, err = rex.session.new_window({
       window_label = "Todo",
       layout = rex.layout.block({
         flavor = "com.superlogical.terminal.shell",
         options = {
-          command = { plugin_dir .. "/todo-edit", db_path, raw_table_name(ctx.session_id) },
+          command = { plugin_dir .. "/todo-edit", session_dir(ctx.session_id) },
         },
       }),
     })
@@ -225,8 +218,7 @@ rex.action({
           flavor = "com.superlogical.terminal.shell",
           label = pane_label,
           options = {
-            command = { plugin_dir .. "/todo-pane", db_path, raw_table_name(ctx.session_id) },
-            shell = "none",
+            command = { plugin_dir .. "/todo-pane", session_dir(ctx.session_id) },
           },
         },
       },

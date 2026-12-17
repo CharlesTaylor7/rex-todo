@@ -1,40 +1,32 @@
-#!/bin/sh
-db=$1
-table=$2
-file=$(dirname "$db")/$table.md
+#!/usr/bin/env nu
 
-{
-  printf '# Todo\n\n'
-  sqlite3 -readonly -separator '	' "$db" "SELECT status, description FROM \"$table\" ORDER BY id;" |
-    awk -F '\t' '{
-      mark = " "
-      if ($1 == "started") mark = "/"
-      if ($1 == "done") mark = "x"
-      desc = $0
-      sub(/^[^\t]*\t/, "", desc)
-      printf "- [%s] %s\n", mark, desc
-    }'
-} > "$file" || exit 1
+const marks = {todo: " ", started: "/", done: "x"}
 
-${EDITOR:-vi} "$file" || exit 1
+def main [dir: path] {
+  let db = $dir | path join todo.db
+  let md = $dir | path join todo.md
 
-awk -v table="$table" '
-  function q(s) { gsub(/\047/, "\047\047", s); return "\047" s "\047" }
-  BEGIN {
-    t = "\"" table "\""
-    print "BEGIN;"
-    print "DELETE FROM " t ";"
+  let tasks = open $db | query db "SELECT status, description FROM tasks ORDER BY id"
+  let lines = $tasks | each {|t| $"- [($marks | get $t.status)] ($t.description)" }
+  ["# Todo" ""] | append $lines | str join "\n" | $in + "\n" | save -f $md
+
+  let editor = $env.EDITOR? | default vi | split row " "
+  run-external ...$editor $md
+
+  let parsed = open --raw $md
+    | lines
+    | parse --regex '^\s*[-*] \[(?<mark>[ xX/])\] (?<description>.*)$'
+    | each {|r|
+        let status = match $r.mark {
+          "/" => "started"
+          "x" | "X" => "done"
+          _ => "todo"
+        }
+        {status: $status, description: ($r.description | str trim --right)}
+      }
+
+  open $db | query db "DELETE FROM tasks"
+  for t in $parsed {
+    open $db | query db "INSERT INTO tasks (status, description) VALUES (?, ?)" -p [$t.status $t.description]
   }
-  /^[ \t]*[-*] \[[ xX\/]\] / {
-    line = $0
-    sub(/^[ \t]*[-*] \[/, "", line)
-    mark = substr(line, 1, 1)
-    desc = substr(line, 4)
-    sub(/[ \t]+$/, "", desc)
-    status = "todo"
-    if (mark == "/") status = "started"
-    if (mark == "x" || mark == "X") status = "done"
-    print "INSERT INTO " t " (status, description) VALUES (" q(status) ", " q(desc) ");"
-  }
-  END { print "COMMIT;" }
-' "$file" | sqlite3 -bail "$db"
+}

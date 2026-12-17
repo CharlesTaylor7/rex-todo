@@ -1,23 +1,24 @@
-#!/bin/sh
-db=$1
-table=$2
+#!/usr/bin/env nu
 
-printf '\033[?25l'
-trap 'printf "\033[?25h"; exit 0' INT TERM HUP
+const marks = {todo: " ", started: "/", done: "x"}
 
-last=
-first=1
-while :; do
-  out=$(sqlite3 -readonly -separator ' ' "$db" "SELECT CASE status WHEN 'done' THEN '[x]' WHEN 'started' THEN '[/]' ELSE '[ ]' END, description FROM \"$table\" ORDER BY id;" 2>/dev/null)
-  if [ -n "$first" ] || [ "$out" != "$last" ]; then
-    printf '\033[H\033[2J\033[1mTodo\033[0m\n\n'
-    if [ -z "$out" ]; then
-      printf 'No tasks\n'
-    else
-      printf '%s\n' "$out"
-    fi
-    last=$out
-    first=
-  fi
-  sleep 1
-done
+def main [dir: path] {
+  let db = $dir | path join todo.db
+  print -n "\e[?25l"
+  mut last: any = null
+  loop {
+    let out = try {
+      open $db
+      | query db "SELECT status, description FROM tasks ORDER BY id"
+      | each {|t| $"[($marks | get $t.status)] ($t.description)" }
+      | str join "\n"
+    } catch { "" }
+    if $out != $last {
+      print -n "\e[H\e[2J"
+      print $"(ansi attr_bold)Todo(ansi reset)\n"
+      print (if ($out | is-empty) { "No tasks" } else { $out })
+      $last = $out
+    }
+    sleep 1sec
+  }
+}
