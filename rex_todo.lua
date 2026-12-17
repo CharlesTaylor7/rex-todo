@@ -4,7 +4,7 @@ local data_home = os.getenv("XDG_DATA_HOME") or (os.getenv("HOME") .. "/.local/s
 local db_dir = data_home .. "/rex-todo"
 local db_path = db_dir .. "/todo.db"
 
-local statuses = { "todo", "in progress", "done" }
+local statuses = { "todo", "started", "done" }
 
 local function quote(text)
   return "'" .. tostring(text):gsub("'", "''") .. "'"
@@ -53,7 +53,7 @@ local function ensure(session_id)
     .. table_name(session_id)
     .. " (id INTEGER PRIMARY KEY AUTOINCREMENT,"
     .. " created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),"
-    .. " status TEXT NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'in progress', 'done')),"
+    .. " status TEXT NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'started', 'done')),"
     .. " description TEXT NOT NULL);\n"
 end
 

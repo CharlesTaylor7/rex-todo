@@ -8,7 +8,7 @@ trap 'printf "\033[?25h"; exit 0' INT TERM HUP
 last=
 first=1
 while :; do
-  out=$(sqlite3 -readonly -separator ' ' "$db" "SELECT CASE status WHEN 'done' THEN '[x]' WHEN 'in progress' THEN '[~]' ELSE '[ ]' END, description FROM \"$table\" ORDER BY id;" 2>/dev/null)
+  out=$(sqlite3 -readonly -separator ' ' "$db" "SELECT CASE status WHEN 'done' THEN '[x]' WHEN 'started' THEN '[/]' ELSE '[ ]' END, description FROM \"$table\" ORDER BY id;" 2>/dev/null)
   if [ -n "$first" ] || [ "$out" != "$last" ]; then
     printf '\033[H\033[2J\033[1mTodo\033[0m\n\n'
     if [ -z "$out" ]; then

@@ -5,7 +5,7 @@ coming out of my cage
 | Status | Pane | Meaning |
 | --- | --- | --- |
 | `todo` | `[ ]` | Not started. New tasks start here. |
-| `in progress` | `[~]` | Being worked on. |
+| `started` | `[/]` | Being worked on. |
 | `done` | `[x]` | Finished. |
 
 
