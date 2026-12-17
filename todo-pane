@@ -2,8 +2,13 @@
 
 const marks = {todo: " ", started: "/", done: "x"}
 
-def main [dir: path] {
+def main [dir: path, --edit] {
   let db = $dir | path join todo.db
+  let edit_script = $env.FILE_PWD | path join todo-edit
+  ^stty -echo
+  if $edit {
+    ^$edit_script $dir
+  }
   print -n "\e[?25l"
   mut last: any = null
   loop {
@@ -15,10 +20,19 @@ def main [dir: path] {
     } catch { "" }
     if $out != $last {
       print -n "\e[H\e[2J"
-      print $"(ansi attr_bold)Todo(ansi reset)\n"
+      print $"(ansi attr_bold)Todo(ansi reset)  (ansi attr_dimmed)i edit · q quit(ansi reset)\n"
       print (if ($out | is-empty) { "No tasks" } else { $out })
       $last = $out
     }
-    sleep 1sec
+    let ev = try { input listen --types [key] --timeout 1sec } catch { null }
+    match $ev.code? {
+      "q" => { return }
+      "i" => {
+        ^$edit_script $dir
+        print -n "\e[?25l"
+        $last = null
+      }
+      _ => {}
+    }
   }
 }

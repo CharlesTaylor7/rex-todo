@@ -106,38 +106,6 @@ rex.action({
   end,
 })
 
-rex.action({
-  name = "todo_edit",
-  title = "Todo: Edit Tasks",
-  category = "Todo",
-  run = function(ctx)
-    sql(ctx.session_id, ensure)
-    local w, err = rex.session.new_window({
-      window_label = "Todo",
-      layout = rex.layout.block({
-        flavor = "com.superlogical.terminal.shell",
-        options = {
-          command = { plugin_dir .. "/todo-edit", session_dir(ctx.session_id) },
-        },
-      }),
-    })
-    if not w then
-      error(err, 0)
-    end
-    rex.session.focus_block({ block_id = w.block_ids[1] })
-    if ctx.client_id then
-      local _, perr = rex.call("client.perform", {
-        client_id = ctx.client_id,
-        action = "session.select",
-        args = { session_id = ctx.session_id, window_id = w.window_id },
-      })
-      if perr then
-        error(perr, 0)
-      end
-    end
-  end,
-})
-
 local function current_window(ctx, view)
   local window_id = view.active_window_id
   if ctx.block_id then
@@ -192,19 +160,55 @@ local function tiled_root(window)
   end
 end
 
+local function context_window(ctx)
+  local view, err = rex.session.view({})
+  if not view then
+    error(err, 0)
+  end
+  local window = current_window(ctx, view)
+  if not window then
+    error("rex-todo: no window", 0)
+  end
+  return window
+end
+
+local function open_pane(ctx, window, edit)
+  sql(ctx.session_id, ensure)
+  local command = { plugin_dir .. "/todo-pane", session_dir(ctx.session_id) }
+  if edit then
+    table.insert(command, "--edit")
+  end
+  local neighbor = rightmost_block(tiled_layout(window))
+  local created, serr = rex.session.new_split({
+    anchor_id = tiled_root(window),
+    direction = "horizontal",
+    side = "after",
+    focus = edit,
+    layout = {
+      block = {
+        flavor = "com.superlogical.terminal.shell",
+        label = pane_label,
+        options = { command = command },
+      },
+    },
+  })
+  if serr then
+    error(serr, 0)
+  end
+  rex.session.resize_pane({
+    before_block_id = neighbor,
+    after_block_id = created.block_ids[1],
+    direction = "horizontal",
+    ratio = 0.75,
+  })
+end
+
 rex.action({
   name = "todo_pane_toggle",
   title = "Todo: Toggle Pane",
   category = "Todo",
   run = function(ctx)
-    local view, err = rex.session.view({})
-    if not view then
-      error(err, 0)
-    end
-    local window = current_window(ctx, view)
-    if not window then
-      error("rex-todo: no window", 0)
-    end
+    local window = context_window(ctx)
     local existing = find_pane(window)
     if existing then
       local _, cerr = rex.call("block.close", { session_id = ctx.session_id, block_id = existing })
@@ -213,32 +217,31 @@ rex.action({
       end
       return
     end
-    local neighbor = rightmost_block(tiled_layout(window))
-    local created, serr = rex.session.new_split({
-      anchor_id = tiled_root(window),
-      direction = "horizontal",
-      side = "after",
-      ratio = 0.75,
-      focus = false,
-      layout = {
-        block = {
-          flavor = "com.superlogical.terminal.shell",
-          label = pane_label,
-          options = {
-            command = { plugin_dir .. "/todo-pane", session_dir(ctx.session_id) },
-          },
-        },
-      },
-    })
-    if serr then
-      error(serr, 0)
+    open_pane(ctx, window, false)
+  end,
+})
+
+rex.action({
+  name = "todo_edit",
+  title = "Todo: Edit Tasks",
+  category = "Todo",
+  run = function(ctx)
+    local window = context_window(ctx)
+    local existing = find_pane(window)
+    if not existing then
+      open_pane(ctx, window, true)
+      return
     end
-    rex.session.resize_pane({
-      before_block_id = neighbor,
-      after_block_id = created.block_ids[1],
-      direction = "horizontal",
-      ratio = 0.75,
+    rex.session.focus_block({ block_id = existing })
+    local _, werr = rex.call("block.method", {
+      session_id = ctx.session_id,
+      block_id = existing,
+      method = "write",
+      args = { data = "i" },
     })
+    if werr then
+      error(werr, 0)
+    end
   end,
 })
 
