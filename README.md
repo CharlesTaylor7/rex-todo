@@ -16,12 +16,12 @@ coming out of my cage
 `todo.nvim` is a Neovim plugin for `todo://<session folder>` buffers. Neovim must load it for the todo pane to work.
 
 - `todo://<session folder>` is a read-only view. Tasks are listed under a `## Started`, `## Todo` or `## Done` header. The view shows the tasks again each second.
-- `e` in the view, or `:TodoEdit`, swaps the window to a `todo-edit://<session folder>` buffer that you can edit. It has no headers. Each task is one `- [ ]`, `- [/]` or `- [x]` line.
+- `e` in the view, or `:TodoEdit`, opens the edit buffer: the file `<session folder>/todo.md`, filled from SQLite. It has no headers. Each task is one `- [ ]`, `- [/]` or `- [x]` line.
 - In the edit buffer, a list item with no box is a `todo` task.
-- `:w`, `:wq` or `:x` in the edit buffer saves the changes and swaps back to the view. Edits keep the id and created time of each task.
-- `:q` or `:TodoView` in the edit buffer swaps back to the view, and opens the view if it is not open. `:q!` discards the changes.
+- `:w`, `:wq`, `:x` or `ZZ` in the edit buffer writes the file, saves the changes to SQLite and swaps back to the view. Edits keep the id and created time of each task.
+- `:q` or `:TodoView` in the edit buffer swaps back to the view, and opens the view if it is not open. `:q!` or `ZQ` discards the changes.
 - In any other buffer, `:TodoView` opens the view of the current Rex session, and `:TodoEdit` opens its edit buffer. Neovim must run in a Rex block (`REX_BLOCK` set).
-- The edit buffer stays hidden after a save, with its text and extmarks. The next `e` writes the current tasks over it.
+- `todo.md` keeps the text of the last save. Each load of the file, and each `e`, fills the buffer again from SQLite.
 
 ### Install
 
