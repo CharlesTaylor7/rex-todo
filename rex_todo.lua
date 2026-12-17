@@ -120,6 +120,7 @@ rex.action({
   run = function(ctx)
     sql(ensure(ctx.session_id))
     local w, err = rex.session.new_window({
+      window_label = "Todo",
       layout = rex.layout.block({
         flavor = "com.superlogical.terminal.shell",
         options = {
@@ -131,6 +132,9 @@ rex.action({
       error(err, 0)
     end
     rex.session.focus_block({ block_id = w.block_ids[1] })
+    if ctx.client_id then
+      rex.client.queue("session.select", { session_id = ctx.session_id, window_id = w.window_id })
+    end
   end,
 })
 
