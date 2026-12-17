@@ -277,6 +277,14 @@ api.nvim_create_autocmd("BufReadCmd", {
   end,
 })
 
+api.nvim_create_autocmd("BufWinEnter", {
+  group = group,
+  pattern = "todo://*",
+  callback = function()
+    vim.wo[0][0].fillchars = "eob: "
+  end,
+})
+
 api.nvim_create_autocmd("BufReadCmd", {
   group = group,
   pattern = "todo-edit://*",
